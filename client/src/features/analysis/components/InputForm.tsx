@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAnalysis } from "../hooks/useAnalysis";
-import type { SessionAnalysis } from "../types/analysis.types";
+import type { AnalysisResponse } from "../types/analysis.types";
 import { Textarea } from "@/components/ui/textarea";
 
 type Props = {
-  onResult: (result: SessionAnalysis) => void;
+  onResult: (result: AnalysisResponse) => void;
+  mutate: ReturnType<typeof useAnalysis>["mutate"];
+  isPending: ReturnType<typeof useAnalysis>["isPending"];
 };
 
-export function InputForm({ onResult }: Props) {
+export function InputForm({ onResult, mutate, isPending }: Props) {
   const [text, setText] = useState("");
-  const { mutate, isPending } = useAnalysis();
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -19,16 +20,16 @@ export function InputForm({ onResult }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4 max-w-xl mx-auto">
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Напиши що зараз в голові..."
+        placeholder="Seat Ibiza 2012, шумить спереду, треба аморт чи щось по ходовій..."
         rows={8}
         className="w-full"
       />
       <Button type="submit" disabled={isPending || !text.trim()}>
-        {isPending ? "Аналізую..." : "Проаналізувати"}
+        {isPending ? "Аналізую..." : "Аналізувати"}
       </Button>
     </form>
   );

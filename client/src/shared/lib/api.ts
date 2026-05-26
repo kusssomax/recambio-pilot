@@ -1,8 +1,8 @@
-import type { SessionAnalysis } from "@/features/analysis/types/analysis.types";
+import type { AnalysisResponse } from "@/features/analysis/types/analysis.types";
 
 const BASE_URL = "http://localhost:3000";
 
-export async function analyzeText(text: string): Promise<SessionAnalysis> {
+export async function analyzeText(text: string): Promise<AnalysisResponse> {
   const response = await fetch(`${BASE_URL}/api/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

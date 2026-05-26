@@ -1,9 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { analyzeText } from "@/shared/lib/api";
-import type { SessionAnalysis } from "../types/analysis.types";
+import type { AnalysisResponse } from "../types/analysis.types";
 
 export function useAnalysis() {
-  return useMutation<SessionAnalysis, Error, string>({
+  return useMutation<AnalysisResponse, Error, string>({
     mutationFn: analyzeText,
   });
 }

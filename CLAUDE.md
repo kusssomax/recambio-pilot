@@ -1,10 +1,10 @@
-# MVP — AI Self-Reflection App
+# MVP — Reacmbio: Automotive Parts-Request Normalization
 
 ## Project Overview
 
-User inputs a free-form stream of consciousness (text) → Claude analyzes it → returns a structured `SessionAnalysis` JSON → frontend parses and renders it as a human-readable digest.
+User inputs a raw, messy parts/repair request (WhatsApp-style, mixed language, incomplete) → AI analyzes it → returns a structured `AnalysisResponse` JSON → frontend renders it as a human-readable digest + raw JSON.
 
-The agent does not judge or advise. It reflects: extracts the person's state, real signals, self-judgment, impulses, deeper needs, decisions to avoid today, one next action, and a short summary for their future self.
+The agent normalizes intake: extracts vehicle data, identifies the requested part/category, flags missing data, assesses quote-readiness, and drafts a reply to the client or workshop.
 
 **MVP scope:** no auth, no database, local development only.
 
@@ -29,72 +29,94 @@ The agent does not judge or advise. It reflects: extracts the person's state, re
 - **Frontend structure:** Feature-Based (`/features/analysis/...`)
 - **Backend structure:** Layered (routes → controllers → services)
 - **Types:** Duplicated in both `client` and `server` — no shared package for MVP
-- **Agent output:** ONLY valid JSON — no markdown, no extra text
+- **Agent output:** Single valid JSON object with two keys: `humanReadable` (markdown string) + `data` (structured `PartsRequestAnalysis`)
 - **Streaming:** Disabled — standard request/response
-- **Auth / Database:** Not implemented in MVP, planned for later
+- **Auth / Database:** Not implemented in MVP
 
 ---
 
 ## Folder Structure
 
 ```
-/MVP
+/MVP Reacmbio Pilot
   /client
     /src
       /features
         /analysis
           /components
-            InputForm.tsx
-            AnalysisResult.tsx
-            SessionAnalysisCard.tsx
+            InputForm.tsx           ← textarea + submit button
+            AnalysisResult.tsx      ← tabs: Аналіз / JSON
+            AnalysisSession.tsx     ← session wrapper (state orchestration)
+            SessionAnalysisCard.tsx ← individual section card
           /hooks
-            useAnalysis.ts        ← TanStack Query mutation
+            useAnalysis.ts          ← TanStack Query mutation
           /types
-            analysis.types.ts
+            analysis.types.ts       ← PartsRequestAnalysis + AnalysisResponse
           index.ts
       /shared
         /components
-          /ui                     ← shadcn components
           Layout.tsx
+          Header.tsx
         /lib
-          api.ts                  ← base fetch config
-          utils.ts
+          api.ts                    ← analyzeText fetch function
+      /components/ui                ← shadcn components
       App.tsx
       main.tsx
 
   /server
     /src
       /routes
-        analysis.routes.ts        ← POST /analyze
+        analysis.routes.ts          ← POST /api/analyze
       /controllers
         analysis.controller.ts
       /services
-        analysis.service.ts       ← Anthropic API call
+        analysis.service.ts         ← Gemini API call
       /prompts
-        systemPrompt.ts           ← Claude system prompt
+        systemPrompt.ts             ← system prompt for normalization
       /types
         analysis.types.ts
       /middleware
         errorHandler.ts
       app.ts
       server.ts
-    .env                          ← GOOGLE_AI_API_KEY
+    .env                            ← GOOGLE_AI_API_KEY
 ```
 
 ---
 
-## Key Type
+## Key Types
 
 ```typescript
-type SessionAnalysis = {
-  state: string;
-  realSignals: string[];
-  selfJudgment: string[];
-  impulses: string[];
-  deeperNeeds: string[];
-  decisionsToAvoidToday: string[];
-  nextAction: string;
-  futureSelfSummary: string;
+type PartsRequestAnalysis = {
+  requestSummary: string;
+  requestType: "unknown_part" | "known_reference" | "brand_comparison" | "availability_check" | "urgent_same_day" | "diagnostic_style" | "other";
+  actorType: "workshop" | "end_customer" | "unknown";
+  vehicle: {
+    plate?: string; vin?: string; make?: string; model?: string;
+    year?: string; engine?: string; engineCode?: string;
+  };
+  requestedItem: {
+    rawDescription: string;
+    probablePartCategory?: string; probablePartName?: string;
+    sideOrPosition?: string; axle?: string;
+  };
+  commercialContext: {
+    urgency: "low" | "medium" | "high";
+    budgetSensitivity: "low" | "medium" | "high" | "unknown";
+    prefersCheapOption: boolean; prefersQualityOption: boolean; sameDayNeed: boolean;
+  };
+  missingData: string[];
+  extractedSignals: string[];
+  riskFlags: string[];
+  clarifyingQuestions: string[];
+  quoteReadiness: "low" | "medium" | "high";
+  nextBestAction: string;
+  responseDraft: string;
+};
+
+type AnalysisResponse = {
+  humanReadable: string;  // full markdown analysis as a string
+  data: PartsRequestAnalysis;
 };
 ```
 
@@ -104,24 +126,18 @@ type SessionAnalysis = {
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/analyze` | Send user text, receive SessionAnalysis JSON |
+| POST | `/api/analyze` | Send user text, receive AnalysisResponse JSON |
 
 **Request body:**
 ```json
-{ "text": "user's stream of consciousness..." }
+{ "text": "raw parts or repair request..." }
 ```
 
 **Response:**
 ```json
 {
-  "state": "...",
-  "realSignals": [...],
-  "selfJudgment": [...],
-  "impulses": [...],
-  "deeperNeeds": [...],
-  "decisionsToAvoidToday": [...],
-  "nextAction": "...",
-  "futureSelfSummary": "..."
+  "humanReadable": "## Що зрозуміло\n...\n## Чернетка відповіді...",
+  "data": { "requestSummary": "...", "requestType": "...", ... }
 }
 ```
 
@@ -142,8 +158,10 @@ type SessionAnalysis = {
 
 Located at `server/src/prompts/systemPrompt.ts`.
 
-The prompt instructs Claude to:
-- Respond in the same language as the user's input
-- Return ONLY valid JSON matching `SessionAnalysis`
-- Never invent signals not present in the text
-- Keep arrays empty `[]` if no signal exists for that field
+The prompt instructs the model to:
+- Act as automotive workshop intake + parts-request normalization agent
+- Return a single JSON object: `{ "humanReadable": "<markdown>", "data": <PartsRequestAnalysis> }`
+- Respond in the same language as the user's input (humanReadable section)
+- Not hallucinate part numbers — flag uncertainty explicitly
+- Separate known facts from assumptions
+- Draft a natural reply for workshop communication
